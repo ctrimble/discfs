@@ -1,0 +1,59 @@
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update && sudo apt-get install -y flac ffmpeg
+      - run: python -m unittest discover -s tests -t . -v
+
+  mount:
+    runs-on: ubuntu-latest
+    env:
+      SONGS: /tmp/shelf/CDs/Example Band/First Album
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y flac
+      - run: docker build -t discfs .
+      - name: Make a disc
+        run: |
+          mkdir -p /tmp/discs /tmp/shelf /tmp/state
+          python3 -c "from pathlib import Path; from tests.test_discfs import make_disc; make_disc(Path('/tmp/discs/First Album.flac'), ['One', 'Two', 'Three'])"
+          sudo mount --bind /tmp/shelf /tmp/shelf
+          sudo mount --make-shared /tmp/shelf
+      - name: Compare the audio
+        run: docker run --rm -v /tmp/discs:/discs:ro discfs check /discs
+      - name: Mount it
+        run: |
+          docker run -d --name discfs \
+            --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined \
+            -v /tmp/discs:/discs:ro -v /tmp/shelf:/shelf:rshared -v /tmp/state:/state discfs
+          timeout 30 sh -c 'until ls "$SONGS"; do sleep 1; done'
+          ls -lR /tmp/shelf
+          flac -t "$SONGS"/*.flac
+          test "$(wc -c < "$SONGS/02 - Two.flac")" = "$(stat -c %s "$SONGS/02 - Two.flac")"
+          test -s "$SONGS/cover.jpg"
+          ! touch "$SONGS/new"
+      - name: Kill it, and start it again
+        run: |
+          docker kill discfs
+          docker start discfs
+          timeout 30 sh -c 'until ls "$SONGS"; do sleep 1; done'
+          flac -t "$SONGS"/*.flac
+      - if: always()
+        run: docker logs discfs
