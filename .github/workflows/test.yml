@@ -61,3 +61,24 @@ jobs:
           flac -t "$SONGS"/*.flac
       - if: always()
         run: docker logs discfs
+
+  install:
+    strategy:
+      matrix:
+        compose: [new, old]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y flac shellcheck
+      - run: shellcheck install.sh tests/install.sh
+      - run: docker build -t discfs .
+      # docker-compose 1, as on many NASes, and a docker that knows no "compose".
+      - if: matrix.compose == 'old'
+        run: |
+          docker create --name old docker/compose:debian-1.28.5
+          mkdir /tmp/old
+          docker cp old:/usr/local/bin/docker-compose /tmp/old/docker-compose
+          docker rm old
+          printf '#!/bin/sh\n[ "$1" != compose ] || exit 1\nexec /usr/bin/docker "$@"\n' > /tmp/old/docker
+          chmod +x /tmp/old/docker
+      - run: sudo env "PATH=/tmp/old:$PATH" sh tests/install.sh

@@ -1,0 +1,18 @@
+# discfs with Docker Compose. The folders are set in .env, next to this file:
+# copy .env.example to .env and change them there.
+services:
+  discfs:
+    image: ${IMAGE:-ghcr.io/ctrimble/discfs}
+    container_name: discfs
+    restart: unless-stopped
+    # Mounting a filesystem takes these three.
+    devices:
+      - /dev/fuse:/dev/fuse
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+    volumes:
+      - ${RIPS:?Set RIPS in .env}:/discs:ro
+      - ${SONGS:?Set SONGS in .env}:/shelf:rshared
+      - ${STATE:?Set STATE in .env}:/state

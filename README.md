@@ -115,6 +115,35 @@ minutes are left out, since they may still be copying.
 
 ### 2. Start it
 
+There are three ways, and they end up the same.
+
+**With the installer.** It checks that the server has what discfs needs, asks for
+the folders, shows what it's going to do, and only then does it. It uses Docker
+Compose, also the older `docker-compose`. It runs as root, so have a look at it
+first:
+
+```sh
+curl -fLO https://raw.githubusercontent.com/ctrimble/discfs/master/install.sh
+less install.sh
+sudo sh install.sh
+```
+
+**With Docker Compose.** Get [docker-compose.yml](docker-compose.yml) and its
+settings, and put your folders in `.env`:
+
+```sh
+mkdir discfs && cd discfs
+curl -fLO https://raw.githubusercontent.com/ctrimble/discfs/master/docker-compose.yml
+curl -fL -o .env https://raw.githubusercontent.com/ctrimble/discfs/master/.env.example
+vi .env
+sudo docker compose up -d
+```
+
+On servers with the older Compose, as on some Synologys, that last one is
+`sudo docker-compose up -d`.
+
+**With `docker run`:**
+
 ```sh
 sudo mkdir -p /path/to/songs /path/to/state
 sudo docker run -d --name discfs --restart unless-stopped \
@@ -123,33 +152,18 @@ sudo docker run -d --name discfs --restart unless-stopped \
   -v /path/to/songs:/shelf:rshared \
   -v /path/to/state:/state \
   ghcr.io/ctrimble/discfs
+```
+
+Then see how it went:
+
+```sh
 sudo docker logs discfs
 ls /path/to/songs/CDs
 ```
 
-Or the same with Docker Compose, in a `compose.yaml`:
-
-```yaml
-services:
-  discfs:
-    image: ghcr.io/ctrimble/discfs
-    container_name: discfs
-    restart: unless-stopped
-    devices:
-      - /dev/fuse
-    cap_add:
-      - SYS_ADMIN
-    security_opt:
-      - apparmor:unconfined
-    volumes:
-      - /path/to/rips:/discs:ro
-      - /path/to/songs:/shelf:rshared
-      - /path/to/state:/state
-```
-
 Mounting a filesystem takes more rights than most containers have. That's what
-`--device`, `--cap-add` and `--security-opt` are for, and `SYS_ADMIN` is a broad
-one. `:rshared` lets the mount reach the rest of the server.
+`/dev/fuse`, `SYS_ADMIN` and `apparmor:unconfined` are for, and `SYS_ADMIN` is a
+broad one. `:rshared` lets the mount reach the rest of the server.
 
 The extra `CDs` folder is on purpose. If discfs is killed, its mount stays
 behind, broken. One level down, discfs can clear that away when it starts.
@@ -180,16 +194,13 @@ songs in order by disc, with titles, artists, years, genres and covers.
 
 ### Updating
 
-```sh
-sudo docker pull ghcr.io/ctrimble/discfs
-sudo docker rm -f discfs
-```
+- **Installer:** run it again.
+- **Docker Compose:** `sudo docker compose pull`, then `sudo docker compose up -d`.
+- **`docker run`:** `sudo docker pull ghcr.io/ctrimble/discfs`, then
+  `sudo docker rm -f discfs` and the same `docker run`.
 
-Then use the same `docker run` as before. With Compose, it's
-`sudo docker compose pull` and `sudo docker compose up -d`.
-
-To choose when you get a new version, put its number after the name, as in
-`ghcr.io/ctrimble/discfs:0.1.0`. [Releases](https://github.com/ctrimble/discfs/releases)
+To choose when you get a new version, use its number, as in
+`ghcr.io/ctrimble/discfs:0.1.0`. With Compose, that goes in `.env`. [Releases](https://github.com/ctrimble/discfs/releases)
 lists them.
 
 ### Building it yourself
@@ -200,10 +211,19 @@ cd discfs
 sudo docker build -t discfs .
 ```
 
-Then use `discfs` in place of `ghcr.io/ctrimble/discfs`. Without `git`, use
+Then use `discfs` in place of `ghcr.io/ctrimble/discfs`, in `.env` too, or give
+the installer `--image discfs`. Without `git`, use
 **Code > Download ZIP** on GitHub, and unpack that on the server.
 
 ### Removing it
+
+With the installer:
+
+```sh
+sudo sh install.sh --uninstall --state /path/to/state
+```
+
+It leaves your rips and `fixes.toml`. For the other ways:
 
 ```sh
 sudo docker rm -f discfs
@@ -279,14 +299,15 @@ Docker may refuse to start discfs with an error like this:
 path /path/to/songs is mounted on /volume1 but it is not a shared mount
 ```
 
-Make the place it names shared, and start discfs again:
+Make the place it names shared, and start discfs. The installer does this for you:
 
 ```sh
-sudo mount --make-shared /volume1
+sudo mount --make-shared /volume1; sudo docker start discfs
 ```
 
-That lasts until the server restarts, so put it in something that runs at every
-boot, before Docker starts.
+That lasts until the server restarts. So have the same line, without the `sudo`,
+run as root at every boot. On a Synology, that's in
+**Control Panel > Task Scheduler > Create > Triggered Task**.
 
 ## How it differs from trackfs
 
@@ -360,8 +381,8 @@ python3 -m unittest discover -s tests -t .
 ```
 
 They need Python 3.11+ and the `flac` tools, and make their own discs of noise.
-GitHub also builds the container for Intel and ARM, mounts it, and kills it to
-see that it comes back. [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC) is only needed to mount.
+GitHub also builds the container for Intel and ARM, mounts it, kills it to see
+that it comes back, and tries the installer with the new and the older Compose. [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC) is only needed to mount.
 
 ## Licence
 
