@@ -1,7 +1,8 @@
 # discfs
 
-Shows CDs ripped to one FLAC file each as folders of songs, for Plex and other
-music servers that want one file per song. The rips stay exactly as they are.
+Shows CDs ripped to one FLAC file each as folders of songs, for Plex, Jellyfin
+and other music servers that want one file per song. The rips stay exactly as
+they are.
 
 What you have:
 
@@ -31,27 +32,79 @@ makes them from the rip as something reads them.
 - **New discs show up by themselves,** within about two minutes.
 - **It never writes to the rips.** Wrong names can be corrected in a separate file.
 
-It has been used on a Synology NAS, in front of Plex. The layout is
-meant to suit Jellyfin too, but nobody has tried that yet.
+> **Made with AI.** Claude Code, Anthropic's coding tool, wrote discfs for
+> Christian Trimble, code and documentation both.
 
-## What it needs
+discfs is new. It has been used on a Synology NAS, in front of Plex. Jellyfin
+12.4 has scanned and streamed a few made-up test discs through it, but not a
+real collection yet. If you try it, [an issue](https://github.com/ctrimble/discfs/issues)
+saying how it went is welcome.
 
-- Rips of whole CDs as FLAC: 44.1 kHz, 16 bits, stereo. Other files are skipped,
-  and the log says why.
-- The cue sheet inside each file, in a tag called `CUESHEET`. XLD can put it
-  there. For a rip with only a `.cue` file next to it, this adds it:
-  `metaflac --set-tag-from-file=CUESHEET=disc.cue disc.flac`.
-  A disc without one shows up as a single long song.
-- Linux with FUSE (`/dev/fuse`) and Docker.
+**On this page:** [Will it work for you?](#will-it-work-for-you) ·
+[Setting it up](#setting-it-up) · [Plex](#plex) · [Jellyfin](#jellyfin) ·
+[Names](#where-names-come-from) · [Problems](#if-somethings-wrong) ·
+[trackfs](#how-it-differs-from-trackfs)
+
+## Will it work for you?
+
+You need:
+
+- **Rips of whole CDs as FLAC:** 44.1 kHz, 16 bits, stereo. Other files are
+  skipped, and the log says why.
+- **The cue sheet inside each file,** in a tag called `CUESHEET`. See below if
+  yours are separate `.cue` files.
+- **Linux with FUSE** (`/dev/fuse`) **and Docker,** as on many NASes. Docker
+  Desktop on a Mac or Windows PC should run `list` and `check`, but
+  [can't pass the mounted folder on](https://docs.docker.com/engine/storage/bind-mounts/)
+  to anything else.
+
+It isn't for:
+
+- **Albums that are already one file per song.** Keep them out of the folder you
+  give discfs, or each song turns into an album of its own.
+- **High-resolution audio, WAV, APE or other formats.**
+
+### Is the cue sheet in the file?
+
+```sh
+metaflac --show-tag=CUESHEET disc.flac
+```
+
+If that prints a cue sheet, you're set. XLD can put it there when it rips. If it
+prints nothing, discfs shows the disc as a single long song. To add the cue
+sheet from a `.cue` file:
+
+```sh
+metaflac --set-tag-from-file=CUESHEET=disc.cue disc.flac
+```
+
+This changes the tags in your rip, not its audio. FLAC files can also hold a cue
+sheet in a block of its own, which `metaflac --import-cuesheet-from` makes.
+discfs doesn't read that one, as it has no song titles.
 
 ## Setting it up
 
-These use `/path/to/rips` for the folder with the rips, and two folders of
-discfs's own. Copy this project to the server, and in its folder:
+Three folders come up below. Change them to suit yours:
+
+| | |
+|---|---|
+| `/path/to/rips` | Your rips. discfs can only read this |
+| `/path/to/songs` | New and empty. The songs appear in `CDs` inside it |
+| `/path/to/state` | New and empty. For what discfs remembers, and your [corrections](#correcting-names) |
+
+### 1. Build it
+
+There's no ready-made image yet.
 
 ```sh
+git clone https://github.com/ctrimble/discfs.git
+cd discfs
 sudo docker build -t discfs .
 ```
+
+Without `git`, use **Code > Download ZIP** on GitHub, and unpack that on the server.
+
+### 2. Try it on your rips
 
 Look at the folders it would make, and compare the audio of a few discs with
 the rips. Neither changes anything:
@@ -61,7 +114,10 @@ sudo docker run --rm -v /path/to/rips:/discs:ro discfs list /discs
 sudo docker run --rm -v /path/to/rips:/discs:ro discfs check /discs --only "Example Band*"
 ```
 
-Then start it. The songs appear in `/path/to/songs/CDs`:
+`check` should say `same audio` for each disc. Files changed in the last two
+minutes are left out, since they may still be copying.
+
+### 3. Start it
 
 ```sh
 sudo mkdir -p /path/to/songs /path/to/state
@@ -72,7 +128,33 @@ sudo docker run -d --name discfs --restart unless-stopped \
   -v /path/to/state:/state \
   discfs
 sudo docker logs discfs
+ls /path/to/songs/CDs
 ```
+
+Or the same with Docker Compose, as a `compose.yaml` next to the `Dockerfile`:
+
+```yaml
+services:
+  discfs:
+    build: .
+    image: discfs
+    container_name: discfs
+    restart: unless-stopped
+    devices:
+      - /dev/fuse
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+    volumes:
+      - /path/to/rips:/discs:ro
+      - /path/to/songs:/shelf:rshared
+      - /path/to/state:/state
+```
+
+Mounting a filesystem takes more rights than most containers have. That's what
+`--device`, `--cap-add` and `--security-opt` are for, and `SYS_ADMIN` is a broad
+one. `:rshared` lets the mount reach the rest of the server.
 
 The extra `CDs` folder is on purpose. If discfs is killed, its mount stays
 behind, broken. One level down, discfs can clear that away when it starts.
@@ -80,17 +162,31 @@ behind, broken. One level down, discfs can clear that away when it starts.
 ### Plex
 
 Make a Music library with the folder `/path/to/songs/CDs`, as Plex sees it.
-
-If Plex runs in a container, it only notices a mount that was there when it
-started. So restart Plex after discfs has started or restarted. To avoid that,
-give Plex's own media volume `rslave`, as in `-v /path/to/media:/media:rslave`.
-
 Leave the folder with the rips themselves out of the library, or every disc
 shows up twice.
 
+If Plex runs in a container, give its media volume `rslave`:
+
+```
+-v /path/to/songs:/music:rslave
+```
+
+The library's folder is then `/music/CDs`. Without `rslave`, a container only
+gets the mount that was there when it started, so Plex has to be restarted each
+time discfs is.
+
+### Jellyfin
+
+The same goes for Jellyfin. Add a library of the type Music with
+`/path/to/songs/CDs`. In a container, use `rslave` as above and pick `/music/CDs`.
+
+In the test with Jellyfin 12.4, a two-disc set came out as one album with its
+songs in order by disc, with titles, artists, years, genres and covers.
+
 ### Updating
 
-Build it again, then `sudo docker rm -f discfs` and the same `docker run`.
+Get the new version with `git pull`, build it again, then
+`sudo docker rm -f discfs` and the same `docker run`.
 
 ### Removing it
 
@@ -100,7 +196,7 @@ sudo umount /path/to/songs/CDs
 sudo rmdir /path/to/songs/CDs /path/to/songs
 ```
 
-`umount` may say it isn't mounted, which is fine.
+`umount` may say it isn't mounted, which is fine. Your rips are as they were.
 
 ## Where names come from
 
@@ -108,12 +204,14 @@ sudo rmdir /path/to/songs/CDs /path/to/songs
 |---|---|
 | Album artist | `ALBUMARTIST` tag, cue sheet, `ARTIST` tag, file name |
 | Album | `ALBUM` tag, cue sheet, file name |
-| Song title and artist | cue sheet (then the album artist) |
+| Song title | cue sheet, then "Track 1" and so on |
+| Song artist | cue sheet, then the album artist |
 | Disc number | `DISCNUMBER` tag, "(Disc 2)" in the file name |
 | Cover | picture in the FLAC file, front cover first |
 
 File names are read as `Artist - Album (Disc 1).flac`. Year, genre,
 MusicBrainz IDs and other tags about the whole disc are passed on to every song.
+Covers have to be JPEG or PNG. A `cover.jpg` next to the rip isn't used.
 
 Discs are a set if they have the same artist, different disc numbers, and the
 same album name, or the same name before a " - subtitle". Two discs with one
@@ -135,21 +233,64 @@ musicbrainz = "the release's MusicBrainz ID"
 songs = ["First song", "Second song"]
 ```
 
-Every line is optional.
+Every line below the file name is optional.
 
 ## If something's wrong
 
 | | |
 |---|---|
-| A disc is missing | `sudo docker logs discfs` says what was skipped, and why |
-| "Transport endpoint is not connected" | discfs was killed: `sudo docker restart discfs` |
-| Plex shows the folder as empty or unavailable | Restart Plex, see above |
+| "is not a shared mount" when it starts | See [below](#not-a-shared-mount) |
+| A disc is missing | `sudo docker logs discfs` says what was skipped, and why. A file changed in the last two minutes isn't in yet |
+| A disc is one long song | It has no `CUESHEET` tag, see [above](#is-the-cue-sheet-in-the-file) |
+| Every song has its own album | Those files are one song each already. Keep them out of the rips folder |
+| "Transport endpoint is not connected" | On the server, discfs was killed: `sudo docker restart discfs`. Only inside Plex's or Jellyfin's container: restart that one, and give it `rslave` |
+| Plex shows the folder as empty or unavailable | Restart Plex, see [Plex](#plex) |
 | A song stops with an error | The rip may be damaged: run `check` on that disc |
 | New discs don't appear in Plex | discfs shows them on its own, but Plex still has to scan |
 
 If the folder with the rips goes away (a drive that isn't mounted, say),
 discfs keeps showing the albums, so a server doesn't forget them. Playing them
 fails until it's back.
+
+For anything else, [open an issue](https://github.com/ctrimble/discfs/issues)
+with what `sudo docker logs discfs` says.
+
+### Not a shared mount
+
+Docker may refuse to start discfs with an error like this:
+
+```
+path /path/to/songs is mounted on /volume1 but it is not a shared mount
+```
+
+Make the place it names shared, and start discfs again:
+
+```sh
+sudo mount --make-shared /volume1
+```
+
+That lasts until the server restarts, so put it in something that runs at every
+boot, before Docker starts.
+
+## How it differs from trackfs
+
+[trackfs](https://github.com/andresch/trackfs) came first and does the same
+basic job. This is about its version 0.2.6. The two share no code.
+
+| | discfs | trackfs |
+|---|---|---|
+| Folders | Its own `Artist/Album`, from the tags and cue sheets | The ones you have |
+| Song files | `101 - First Song.flac` | `Album.flac.#-#.001.First Song.flac` |
+| Sets of discs | In one folder | Each disc on its own |
+| Opening a song | Made piece by piece as it's read | The whole song is made first, as a temporary file |
+| File size | Exact from the start | An estimate until the song has been opened |
+| Audio it sends | Uncompressed inside FLAC, so more network traffic | Compressed FLAC |
+| Kinds of rip | CD-quality FLAC only | FLAC in other qualities too, and WAV |
+| Cue sheet | In the file's tags only | In the tags, or a `.cue` file next to the rip |
+| Other files | Left out | Shown as they are |
+
+So trackfs is the better choice if you want to keep your own folders, mix rips
+with ordinary albums, or have WAV or high-resolution rips.
 
 ## Command line
 
@@ -164,6 +305,14 @@ discfs mount SOURCE WHERE      mounts it
 --every SECONDS   between looks for new discs (60)
 ```
 
+In Docker, `discfs` stands for `sudo docker run --rm -v /path/to/rips:/discs:ro discfs`,
+and SOURCE is `/discs`.
+
+It also runs without Docker, with Python 3.11 or newer, the `flac` tools, FUSE
+and [mfusepy](https://github.com/mxmlnkn/mfusepy) (`pip install mfusepy==3.2.0`).
+From this folder, `discfs` is then `python3 -m discfs`. Only root can mount it,
+unless `user_allow_other` is on in `/etc/fuse.conf`.
+
 ## How it works
 
 Every song is a real FLAC file, with its audio stored uncompressed ("verbatim"
@@ -174,6 +323,9 @@ decodes only that part of the rip, with the `flac` program.
 
 The songs have no MD5 sum of their audio, since that would mean decoding all of
 it first. `flac -t` warns about that. Each frame still has its own checksum.
+
+Nothing is cut out between songs. A gap before a song is at the end of the one
+before it, and anything before the first song is at its start.
 
 | | |
 |---|---|
