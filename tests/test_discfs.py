@@ -343,5 +343,12 @@ class Finding(unittest.TestCase):
             read_disc(path)
 
 
+class Installer(unittest.TestCase):
+    def test_has_the_same_compose_file(self):
+        top = Path(__file__).parent.parent
+        self.assertIn("<<'EOF'\n" + (top / "docker-compose.yml").read_text() + "EOF\n",
+                      (top / "install.sh").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
