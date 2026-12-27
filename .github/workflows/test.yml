@@ -23,13 +23,17 @@ jobs:
       - run: python -m unittest discover -s tests -t . -v
 
   mount:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]     # Intel or AMD, and ARM
+    runs-on: ${{ matrix.runner }}
     env:
       SONGS: /tmp/shelf/CDs/Example Band/First Album
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y flac
       - run: docker build -t discfs .
+      - run: docker run --rm discfs --version
       - name: Make a disc
         run: |
           mkdir -p /tmp/discs /tmp/shelf /tmp/state

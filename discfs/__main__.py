@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import __version__
 from .library import Library
 from .song import ChunkCache, Reader, Song
 
@@ -100,6 +101,7 @@ def mount(library: Library, where: Path, every: float) -> int:
 def main() -> int:
     p = argparse.ArgumentParser(prog="discfs", description="Shows CDs ripped to one FLAC file each "
                                 "as folders of songs. Only ever reads them.")
+    p.add_argument("--version", action="version", version=f"discfs {__version__}")
     p.add_argument("command", choices=("list", "check", "mount"))
     p.add_argument("source", type=Path, help="the folder with the discs")
     p.add_argument("where", type=Path, nargs="?", help="where to mount")
