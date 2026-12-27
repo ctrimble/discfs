@@ -4,6 +4,9 @@ Shows CDs ripped to one FLAC file each as folders of songs, for Plex, Jellyfin
 and other music servers that want one file per song. The rips stay exactly as
 they are.
 
+> **Made with AI.** Claude Code, Anthropic's coding tool, wrote discfs for
+> Christian Trimble, code and documentation both.
+
 What you have:
 
 ```
@@ -31,9 +34,6 @@ makes them from the rip as something reads them.
 - **Sets in one folder,** with the disc number in each song's number and tags.
 - **New discs show up by themselves,** within about two minutes.
 - **It never writes to the rips.** Wrong names can be corrected in a separate file.
-
-> **Made with AI.** Claude Code, Anthropic's coding tool, wrote discfs for
-> Christian Trimble, code and documentation both.
 
 discfs is new. It has been used on a Synology NAS, in front of Plex. Jellyfin
 12.4 has scanned and streamed a few made-up test discs through it, but not a
@@ -63,6 +63,13 @@ It isn't for:
 - **Albums that are already one file per song.** Keep them out of the folder you
   give discfs, or each song turns into an album of its own.
 - **High-resolution audio, WAV, APE or other formats.**
+
+### How should the rips be sorted?
+
+Any way you like. They can all be in one folder, or in folders inside folders,
+as deep as you want. What the music server sees is always `Artist/Album`, from
+the tags and cue sheets. discfs doesn't look in folders whose names start with
+`.`, `@` or `#`, like Synology's `@eaDir`, or follow links to other folders.
 
 ### Is the cue sheet in the file?
 
@@ -221,7 +228,8 @@ name that aren't a set get "(2)" after the second.
 
 The best place to fix a name is the rip's own tags. To leave the rip alone, put
 it in `fixes.toml` in the state folder (`/path/to/state` above), by file
-name. It's picked up within about a minute.
+name. It's picked up within about a minute. If two folders have a file with the
+same name, use its place in the rips folder, as in `["Rock/Artist - Album.flac"]`.
 
 ```toml
 ["Artist - Album.flac"]
