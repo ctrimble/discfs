@@ -1,0 +1,52 @@
+name: release
+
+# Publishes the image for a tag such as v0.1.0. On a pull request that changes
+# how the image is made, it only builds it.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [Dockerfile, .github/workflows/release.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --privileged --rm tonistiigi/binfmt --install arm64
+      - run: docker buildx create --use
+      - run: docker buildx build --platform linux/amd64,linux/arm64 --provenance=false .
+
+  publish:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ctrimble/discfs
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag has to match the version in the code
+        run: |
+          VERSION=$(python3 -c "import discfs; print(discfs.__version__)")
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: docker run --privileged --rm tonistiigi/binfmt --install arm64
+      - run: docker buildx create --use
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Without the provenance, which the older Docker on NASes doesn't know.
+      - run: |
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.description=Shows CDs ripped to one FLAC file each as folders of songs" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" --push .
