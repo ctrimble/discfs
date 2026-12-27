@@ -99,32 +99,21 @@ Three folders come up below. Change them to suit yours:
 | `/path/to/songs` | New and empty. The songs appear in `CDs` inside it |
 | `/path/to/state` | New and empty. For what discfs remembers, and your [corrections](#correcting-names) |
 
-### 1. Build it
-
-There's no ready-made image yet.
-
-```sh
-git clone https://github.com/ctrimble/discfs.git
-cd discfs
-sudo docker build -t discfs .
-```
-
-Without `git`, use **Code > Download ZIP** on GitHub, and unpack that on the server.
-
-### 2. Try it on your rips
+### 1. Try it on your rips
 
 Look at the folders it would make, and compare the audio of a few discs with
-the rips. Neither changes anything:
+the rips. Neither changes anything. The first command also downloads discfs, for
+Intel, AMD and 64-bit ARM servers:
 
 ```sh
-sudo docker run --rm -v /path/to/rips:/discs:ro discfs list /discs
-sudo docker run --rm -v /path/to/rips:/discs:ro discfs check /discs --only "Example Band*"
+sudo docker run --rm -v /path/to/rips:/discs:ro ghcr.io/ctrimble/discfs list /discs
+sudo docker run --rm -v /path/to/rips:/discs:ro ghcr.io/ctrimble/discfs check /discs --only "Example Band*"
 ```
 
 `check` should say `same audio` for each disc. Files changed in the last two
 minutes are left out, since they may still be copying.
 
-### 3. Start it
+### 2. Start it
 
 ```sh
 sudo mkdir -p /path/to/songs /path/to/state
@@ -133,18 +122,17 @@ sudo docker run -d --name discfs --restart unless-stopped \
   -v /path/to/rips:/discs:ro \
   -v /path/to/songs:/shelf:rshared \
   -v /path/to/state:/state \
-  discfs
+  ghcr.io/ctrimble/discfs
 sudo docker logs discfs
 ls /path/to/songs/CDs
 ```
 
-Or the same with Docker Compose, as a `compose.yaml` next to the `Dockerfile`:
+Or the same with Docker Compose, in a `compose.yaml`:
 
 ```yaml
 services:
   discfs:
-    build: .
-    image: discfs
+    image: ghcr.io/ctrimble/discfs
     container_name: discfs
     restart: unless-stopped
     devices:
@@ -192,8 +180,28 @@ songs in order by disc, with titles, artists, years, genres and covers.
 
 ### Updating
 
-Get the new version with `git pull`, build it again, then
-`sudo docker rm -f discfs` and the same `docker run`.
+```sh
+sudo docker pull ghcr.io/ctrimble/discfs
+sudo docker rm -f discfs
+```
+
+Then use the same `docker run` as before. With Compose, it's
+`sudo docker compose pull` and `sudo docker compose up -d`.
+
+To choose when you get a new version, put its number after the name, as in
+`ghcr.io/ctrimble/discfs:0.1.0`. [Releases](https://github.com/ctrimble/discfs/releases)
+lists them.
+
+### Building it yourself
+
+```sh
+git clone https://github.com/ctrimble/discfs.git
+cd discfs
+sudo docker build -t discfs .
+```
+
+Then use `discfs` in place of `ghcr.io/ctrimble/discfs`. Without `git`, use
+**Code > Download ZIP** on GitHub, and unpack that on the server.
 
 ### Removing it
 
@@ -311,10 +319,12 @@ discfs mount SOURCE WHERE      mounts it
 --index FILE      remembers what's on the discs, for a quicker start
 --fixes FILE      corrected names
 --every SECONDS   between looks for new discs (60)
+--version         which version this is
 ```
 
-In Docker, `discfs` stands for `sudo docker run --rm -v /path/to/rips:/discs:ro discfs`,
-and SOURCE is `/discs`.
+In Docker, `discfs` stands for
+`sudo docker run --rm -v /path/to/rips:/discs:ro ghcr.io/ctrimble/discfs`, and
+SOURCE is `/discs`.
 
 It also runs without Docker, with Python 3.11 or newer, the `flac` tools, FUSE
 and [mfusepy](https://github.com/mxmlnkn/mfusepy) (`pip install mfusepy==3.2.0`).
@@ -350,8 +360,8 @@ python3 -m unittest discover -s tests -t .
 ```
 
 They need Python 3.11+ and the `flac` tools, and make their own discs of noise.
-GitHub also builds the container, mounts it, and kills it to see that it comes
-back. [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC) is only needed to mount.
+GitHub also builds the container for Intel and ARM, mounts it, and kills it to
+see that it comes back. [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC) is only needed to mount.
 
 ## Licence
 

@@ -5,6 +5,8 @@ about: A disc is missing, a song won't play, or discfs won't start
 
 **What happened, and what did you expect?**
 
+**Which version?** `sudo docker run --rm ghcr.io/ctrimble/discfs --version`
+
 **What `sudo docker logs discfs` says**
 
 ```
