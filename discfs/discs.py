@@ -90,9 +90,19 @@ def _picture(f: BinaryIO, at: int, size: int) -> dict | None:
     return {"block": [at, size], "image": [at + i + 4, length], "kind": kind, "front": number(0) == FRONT_COVER}
 
 
-def read_disc(path: Path) -> dict:
+def _fits(cue: dict, samples: int) -> bool:
+    """Whether a cue sheet from elsewhere can be about a rip this long."""
+    starts = [s["start"] for s in cue["songs"]]
+    return starts == sorted(set(starts)) and starts[-1] < samples and (cue["end"] or samples) > starts[-1]
+
+
+def read_disc(path: Path, sheet: dict | None = None, sheet_first: bool = False) -> dict:
     """What a file says about itself, ready to be saved as JSON. Raises
-    NotADisc for anything but a CD-quality FLAC file."""
+    NotADisc for anything but a CD-quality FLAC file.
+
+    `sheet` is what a .cue file says about it. The cue sheet in the rip's own
+    tag comes before that, unless `sheet_first`. "cue" in the answer is the one
+    that was used, "tag" or "file", and "tagged" is whether there's one inside."""
     tags: dict[str, str] = {}
     picture = None
     info = b""
@@ -125,6 +135,10 @@ def read_disc(path: Path) -> dict:
         raise NotADisc(f"not CD audio ({rate} Hz, {channels} channels, {bits} bits)")
 
     cue = parse_cue(tags.pop("CUESHEET", ""))
+    tagged = bool(cue["songs"])
+    used = "tag" if tagged else ""
+    if sheet and (sheet_first or not tagged) and _fits(sheet, samples):
+        cue, used = sheet, "file"
     end = min(cue["end"] or samples, samples)
     songs = [s for s in cue["songs"] if s["start"] < end]
     if any(a["start"] >= b["start"] for a, b in zip(songs, songs[1:])):
@@ -148,4 +162,6 @@ def read_disc(path: Path) -> dict:
         "songs": songs,
         "tags": {k: v for k, v in tags.items() if v and "\n" not in v and len(v) < 1000},
         "picture": picture,
+        "cue": used,
+        "tagged": tagged,
     }

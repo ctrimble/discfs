@@ -11,7 +11,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from discfs import layout, song
+from discfs import cues, layout, song
 from discfs.discs import NotADisc, parse_cue, read_disc
 from discfs.library import Library
 from discfs.song import BLOCK, CHUNK, ChunkCache, Reader, Song
@@ -341,6 +341,198 @@ class Finding(unittest.TestCase):
                        input=bytes(6000), check=True)
         with self.assertRaisesRegex(NotADisc, re.escape("96000 Hz")):
             read_disc(path)
+
+
+class CueFiles(unittest.TestCase):
+    """A .cue file next to a rip. These have what different programs write."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.source = self.dir / "CDs"
+        self.source.mkdir()
+
+    def rip(self, name="Rip.flac", titles=("In 1", "In 2", "In 3"), tagged=False, album="", **more):
+        path = self.source / name
+        path.parent.mkdir(exist_ok=True)
+        make_disc(path, list(titles), album or "Inside", **more)
+        if not tagged:
+            subprocess.run(["metaflac", "--remove-all-tags", str(path)], check=True)
+            self.age(path)
+        return path
+
+    def age(self, path, seconds=3600):
+        when = time.time() - seconds
+        os.utime(path, (when, when))
+
+    def cue(self, name, titles=("Out 1", "Out 2", "Out 3"), file="Rip.wav", data=None, album="Outside", old=True):
+        text = cue(list(titles), album)[0].replace("CDImage.wav", file)
+        path = self.source / name
+        path.write_bytes(data if data is not None else text.encode())
+        if old:
+            self.age(path)
+        return text
+
+    def library(self, **more):
+        return Library(self.source, self.dir / "index.json", **more)
+
+    def names(self, library=None, **more):
+        library = library or self.library(**more)
+        library.scan()
+        return {p.rpartition("/")[0][1:]: [n for n in names if n != "cover.jpg"]
+                for p, names in ((f"{p}/", n) for p, n in library.tree.folders.items()) if p.count("/") == 3}
+
+    OUT = {"Example Band/Outside": ["01 - Out 1.flac", "02 - Out 2.flac", "03 - Out 3.flac"]}
+    IN = {"Example Band/Inside": ["01 - In 1.flac", "02 - In 2.flac", "03 - In 3.flac"]}
+
+    def test_beside_the_rip(self):
+        path = self.rip()
+        for name, file in (("Rip.cue", "Rip.wav"), ("RIP.CUE", "Rip.flac"), ("Rip.flac.cue", "CDImage.wav"),
+                           ("Rip.cue", "Range.wav"), ("Example Band - Outside.cue", "Rip.wav"),
+                           ("Other.cue", "C:\\\\rips\\\\Rip.wav"), ("Other.cue", "RIP.ape")):
+            with self.subTest(name=name, file=file):
+                self.cue(name, file=file)
+                self.assertEqual(self.names(), self.OUT)
+                (self.source / name).unlink()
+        self.assertEqual(self.names(), {"Unknown Artist/Rip": ["01 - Rip.flac"]})
+        self.assertTrue(path.exists())
+
+    def test_someone_elses(self):
+        self.rip()
+        self.cue("Other.cue", file="Other.wav")
+        self.assertEqual(self.names(), {"Unknown Artist/Rip": ["01 - Rip.flac"]})
+        # Two that name the same rip: no way to tell which is right.
+        self.cue("Other.cue")
+        self.cue("Another.cue")
+        self.assertEqual(self.names(), {"Unknown Artist/Rip": ["01 - Rip.flac"]})
+
+    def test_text(self):
+        self.rip()
+        titles = ("Ünïcödé", "Señor’s", "Plain")
+        want = {"Example Band/Café": ["01 - Ünïcödé.flac", "02 - Señor’s.flac", "03 - Plain.flac"]}
+        text = cue(titles, "Café")[0]
+        for how in ("utf-8", "utf-8-sig", "utf-16", "cp1252"):
+            for end in ("\n", "\r\n", "\r"):
+                with self.subTest(how=how, end=end):
+                    self.cue("Rip.cue", data=text.replace("\n", end).encode(how))
+                    (self.dir / "index.json").unlink(missing_ok=True)
+                    self.assertEqual(self.names(), want)
+
+    def test_names_as_a_mac_spells_them(self):
+        self.rip("Cafe\u0301.flac")
+        self.cue("Something.cue", file="Caf\u00e9.wav")
+        self.assertEqual(self.names(), self.OUT)
+
+    def test_one_cue_for_two_discs(self):
+        self.rip("Set 1.flac", ["a", "b"])
+        self.rip("Set 2.flac", ["a", "b", "c"], seed=2)
+        two = [cue(t, "Set")[0].partition('FILE "CDImage.wav" WAVE\n')[2] for t in (("A1", "A2"), ("B1", "B2", "B3"))]
+        self.cue("Set.cue", data=('PERFORMER "Us"\nTITLE "Set"\nFILE "Set 1.wav" WAVE\n' + two[0]
+                                  + 'FILE "Set 2.wav" WAVE\n' + two[1]).encode())
+        got = self.names()
+        self.assertEqual(got, {"Us/Set": ["01 - A1.flac", "02 - A2.flac"],
+                               "Us/Set (2)": ["01 - B1.flac", "02 - B2.flac", "03 - B3.flac"]})
+
+    def test_a_file_for_each_song_is_not_for_a_rip(self):
+        # As Exact Audio Copy writes them, with the gap at the end of the file before.
+        text = ('PERFORMER "Us"\nTITLE "Songs"\nFILE "01.wav" WAVE\n  TRACK 01 AUDIO\n    TITLE "A"\n'
+                '    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE "B"\n    INDEX 00 03:00:00\n'
+                'FILE "02.wav" WAVE\n    INDEX 01 00:00:00\n  TRACK 03 AUDIO\n    TITLE "C"\n    INDEX 00 03:00:00\n'
+                'FILE "03.wav" WAVE\n    INDEX 01 00:00:00\n').encode()
+        parsed = cues.CueFile(text.decode())
+        self.assertEqual({k: len(v) for k, v in parsed.parts.items()}, {"01": 1, "02": 1, "03": 1})
+        self.rip()
+        self.rip("01.flac", ["x"], seed=2)
+        before = self.names()
+        self.cue("Rip.cue", data=text)
+        self.assertEqual(self.names(), before)
+
+    def test_one_that_does_not_fit(self):
+        self.rip()
+        self.cue("Rip.cue", data=cue(["x"] * 9)[0].encode())       # longer than the rip
+        library = self.library()
+        self.assertEqual(self.names(library), {"Unknown Artist/Rip": ["01 - Rip.flac"]})
+        self.assertEqual(library.unused, {"Rip.flac": "Rip.cue"})
+        self.assertFalse(library.scan())
+
+    def test_junk(self):
+        self.rip()
+        for data in (b"", b"\x00\xff\xfe\x81", b"FILE\nTRACK\nINDEX 01\n", b"TRACK 01 AUDIO\nINDEX 01 xx\n"):
+            self.cue("Rip.cue", data=data)
+            self.assertEqual(self.names(), {"Unknown Artist/Rip": ["01 - Rip.flac"]})
+        (self.source / "Rip.cue").unlink()
+        (self.source / "Rip.cue").symlink_to("nowhere")
+        (self.source / "._Rip.cue").write_bytes(b"mac junk")
+        self.assertEqual(self.names(), {"Unknown Artist/Rip": ["01 - Rip.flac"]})
+
+    def test_which_comes_first(self):
+        self.rip(tagged=True)
+        self.assertEqual(self.names(prefer_cue="file"), self.IN)     # no .cue file yet
+        self.cue("Rip.cue")
+        # The same index each time, so turning it around has to be noticed.
+        for prefer, want in (("tag", self.IN), ("file", {"Example Band/Inside": self.OUT["Example Band/Outside"]}),
+                             ("tag", self.IN)):
+            library = self.library(prefer_cue=prefer)
+            self.assertEqual(self.names(library), want)      # the album is still from the ALBUM tag
+            self.assertFalse(library.scan())
+        self.cue("Rip.cue", data=cue(["x"] * 9)[0].encode())
+        self.assertEqual(self.names(prefer_cue="file"), self.IN)     # that one can't be right
+
+    def test_a_tagged_rip_does_not_change(self):
+        self.rip(tagged=True)
+        library = self.library()
+        library.scan()
+        before = library.tree
+        self.cue("Rip.cue", old=False)
+        self.assertFalse(library.scan())
+        self.assertFalse(library.scan())
+        self.assertIs(library.tree, before)
+        again = self.library()
+        again.scan()
+        self.assertEqual(again.tree, before)
+
+    def test_added_changed_and_removed(self):
+        self.rip()
+        library = self.library()
+        one = {"Unknown Artist/Rip": ["01 - Rip.flac"]}
+        self.assertEqual(self.names(library), one)
+        self.cue("Rip.cue", old=False)
+        self.assertEqual(self.names(library), one)           # could still be copying
+        self.assertEqual(self.names(library), self.OUT)      # it stayed the same
+        self.assertEqual(self.names(), self.OUT)             # from the index
+        first = library.tree.files["/Example Band/Outside/01 - Out 1.flac"].mtime
+        self.assertAlmostEqual(first, time.time(), delta=60)
+
+        self.cue("Rip.cue", ["New 1", "New 2"], old=False)
+        os.utime(self.source / "Rip.cue", (first + 5, first + 5))
+        self.assertEqual(self.names(library), self.OUT)      # as it was, until it's finished
+        self.assertEqual(self.names(library), {"Example Band/Outside": ["01 - New 1.flac", "02 - New 2.flac"]})
+        self.assertGreater(library.tree.files["/Example Band/Outside/01 - New 1.flac"].mtime, first)
+
+        (self.source / "Rip.cue").unlink()
+        self.assertEqual(self.names(library), one)
+
+    def test_a_new_rip_waits_for_its_cue_file(self):
+        self.rip()
+        self.cue("Rip.cue", old=False)
+        library = self.library()
+        self.assertEqual(self.names(library), {})
+        self.assertEqual(library.waiting, ["Rip.flac"])
+        self.assertEqual(self.names(library), self.OUT)
+        self.assertEqual(library.waiting, [])
+
+    def test_the_audio_is_all_there(self):
+        path = self.rip()
+        self.cue("Rip.cue", ["One", "Two"])
+        library = self.library()
+        library.scan()
+        songs = sorted((f for f in library.tree.files.values() if isinstance(f, Song)), key=lambda s: s.first)
+        self.assertEqual(len(songs), 2)
+        joined = b"".join(subprocess.run(["flac", "-d", "-s", "-c", *RAW, "-"], input=read_all(s), check=True,
+                                         capture_output=True).stdout for s in songs)
+        whole = subprocess.run(["flac", "-d", "-s", "-c", *RAW, str(path)], check=True, capture_output=True).stdout
+        self.assertTrue(joined == whole)
 
 
 class Installer(unittest.TestCase):
