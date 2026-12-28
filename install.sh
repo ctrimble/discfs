@@ -5,8 +5,8 @@
 #   sudo sh install.sh --rips /path/to/rips --songs /path/to/songs --state /path/to/state
 #   sudo sh install.sh --uninstall --state /path/to/state
 #
-# With --prefer-cue file, a .cue file next to a rip comes before the cue sheet
-# inside it. --prefer-cue tag is the usual way around.
+# With --preferred-cue file, a .cue file next to a rip comes before the cue sheet
+# inside it. --preferred-cue tag is the usual way around.
 #
 # It looks at everything first, shows what it's going to do, and asks before it
 # changes anything. Your rips are never touched. Running it again is fine: that
@@ -20,7 +20,7 @@
 set -eu
 
 IMAGE_DEFAULT=ghcr.io/ctrimble/discfs:latest
-RIPS='' SONGS='' STATE='' IMAGE='' PREFER_CUE='' YES='' UNINSTALL=''
+RIPS='' SONGS='' STATE='' IMAGE='' PREFERRED_CUE='' YES='' UNINSTALL=''
 
 say() { printf '%s\n' "$*"; }
 stop() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
@@ -28,14 +28,14 @@ usage() { sed -n '2,/^set -eu/{/^#/s/^# \{0,1\}//p;}' "$0"; }
 
 while [ $# -gt 0 ]; do
     case $1 in
-        --rips|--songs|--state|--image|--prefer-cue)
+        --rips|--songs|--state|--image|--preferred-cue)
             [ $# -ge 2 ] || stop "$1 needs a value"
             case $1 in
                 --rips) RIPS=$2 ;;
                 --songs) SONGS=$2 ;;
                 --state) STATE=$2 ;;
                 --image) IMAGE=$2 ;;
-                --prefer-cue) PREFER_CUE=$2 ;;
+                --preferred-cue) PREFERRED_CUE=$2 ;;
             esac
             shift 2 ;;
         --yes) YES=1; shift ;;
@@ -174,9 +174,9 @@ RIPS=$(full "$RIPS")
 SONGS=$(full "$SONGS")
 [ -n "$IMAGE" ] || IMAGE=$(setting IMAGE)
 [ -n "$IMAGE" ] || IMAGE=$IMAGE_DEFAULT
-[ -n "$PREFER_CUE" ] || PREFER_CUE=$(setting PREFER_CUE)
-[ -n "$PREFER_CUE" ] || PREFER_CUE=tag
-case $PREFER_CUE in tag|file) ;; *) stop "--prefer-cue is tag or file, not $PREFER_CUE" ;; esac
+[ -n "$PREFERRED_CUE" ] || PREFERRED_CUE=$(setting PREFERRED_CUE)
+[ -n "$PREFERRED_CUE" ] || PREFERRED_CUE=tag
+case $PREFERRED_CUE in tag|file) ;; *) stop "--preferred-cue is tag or file, not $PREFERRED_CUE" ;; esac
 
 [ -d "$RIPS" ] || stop "there's no folder $RIPS"
 if inside "$SONGS" "$RIPS" || inside "$RIPS" "$SONGS"; then
@@ -217,7 +217,7 @@ say "Rips:   $RIPS (only read)"
 say "Songs:  $SONGS/CDs"
 say "State:  $STATE"
 say "Image:  $IMAGE"
-[ "$PREFER_CUE" = tag ] || say "Cue:    .cue files come before the cue sheets inside the rips"
+[ "$PREFERRED_CUE" = tag ] || say "Cue:    .cue files come before the cue sheets inside the rips"
 say
 say "This will:"
 [ -d "$SONGS" ] || say "  - make $SONGS"
@@ -252,7 +252,7 @@ services:
     security_opt:
       - apparmor:unconfined
     environment:
-      - DISCFS_PREFER_CUE=${PREFER_CUE:-tag}
+      - DISCFS_PREFERRED_CUE=${PREFERRED_CUE:-tag}
     volumes:
       - ${RIPS:?Set RIPS in .env}:/discs:ro
       - ${SONGS:?Set SONGS in .env}:/shelf:rshared
@@ -264,7 +264,7 @@ RIPS=$RIPS
 SONGS=$SONGS
 STATE=$STATE
 IMAGE=$IMAGE
-PREFER_CUE=$PREFER_CUE
+PREFERRED_CUE=$PREFERRED_CUE
 EOF
 [ "${where%% *}" = shared ] || mount --make-shared "$disk"
 case $IMAGE in

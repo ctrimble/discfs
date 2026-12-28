@@ -84,12 +84,17 @@ discfs uses the first of these that's there:
 A rip with neither shows up as a single long song. A `.cue` file that you add or
 change later is picked up within about two minutes.
 
-If you have both, and the `.cue` files are the better ones, turn it around with
-`--prefer-cue file`:
+If a rip has both, `--preferred-cue` says which one to use: `tag` for the one
+inside, which is the default, or `file` for the `.cue` file. A rip with only one
+of them uses that one either way. To put `.cue` files first:
 
-- **Installer:** `sudo sh install.sh --state /path/to/state --prefer-cue file`
-- **Docker Compose:** `PREFER_CUE=file` in `.env`, then start it again.
-- **`docker run`:** add `-e DISCFS_PREFER_CUE=file` before the image's name.
+- **Installer:** `sudo sh install.sh --state /path/to/state --preferred-cue file`.
+  Download it again first if yours is from before 0.2.0.
+- **Docker Compose:** put `PREFERRED_CUE=file` in `.env`, then
+  `sudo docker compose up -d`. With the older `docker-compose`, do a
+  `sudo docker-compose down` before that.
+- **`docker run`:** add `-e DISCFS_PREFERRED_CUE=file` before the image's name.
+- **On the command line:** add `--preferred-cue file` to `list`, `check` or `mount`.
 
 Some things to know about `.cue` files:
 
@@ -98,6 +103,8 @@ Some things to know about `.cue` files:
 - Its text can be UTF-8, UTF-16, or what Windows uses for Western languages. For
   others, convert it, as in `iconv -f CP1251 -t UTF-8 old.cue > disc.cue`.
 - If its times don't fit the rip, it isn't used, and the log says so.
+- The year, genre and disc number on its `REM` lines aren't read. Those come from
+  the rip's tags or name, or from your [corrections](#correcting-names).
 
 FLAC files can also hold a cue sheet in a block of its own, which
 `metaflac --import-cuesheet-from` makes. discfs doesn't read that one, as it has
@@ -352,12 +359,12 @@ discfs list  SOURCE            the folders and songs it would make
 discfs check SOURCE            puts each disc's songs back together, and compares them with the rip
 discfs mount SOURCE WHERE      mounts it
 
---only PATTERN    only these files, as in "Example Band*"; can be given more than once
---index FILE      remembers what's on the discs, for a quicker start
---fixes FILE      corrected names
---every SECONDS   between looks for new discs (60)
---prefer-cue file .cue files come before the cue sheets inside the rips
---version         which version this is
+--only PATTERN             only these files, as in "Example Band*"; can be given more than once
+--index FILE               remembers what's on the discs, for a quicker start
+--fixes FILE               corrected names
+--every SECONDS            between looks for new discs (60)
+--preferred-cue tag|file   for rips with a cue sheet inside and a .cue file: which to use (tag)
+--version                  which version this is
 ```
 
 In Docker, `discfs` stands for

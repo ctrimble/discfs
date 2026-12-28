@@ -113,14 +113,14 @@ def main() -> int:
     p.add_argument("--fixes", type=Path, help="TOML file with corrected names")
     p.add_argument("--only", action="append", metavar="PATTERN", help='only these files, as in "Example Band*"')
     p.add_argument("--every", type=float, default=60.0, help="seconds between looks for new discs")
-    p.add_argument("--prefer-cue", metavar="tag|file", default=os.environ.get("DISCFS_PREFER_CUE") or "tag",
+    p.add_argument("--preferred-cue", metavar="tag|file", default=os.environ.get("DISCFS_PREFERRED_CUE") or "tag",
                    help="for a rip with a cue sheet in its CUESHEET tag and a .cue file as well: "
                         "which one to use (tag)")
     args = p.parse_args()
-    if args.prefer_cue not in ("tag", "file"):     # the default isn't checked by argparse
-        p.error(f'--prefer-cue is "tag" or "file", not "{args.prefer_cue}"')
+    if args.preferred_cue not in ("tag", "file"):     # the default isn't checked by argparse
+        p.error(f'--preferred-cue is "tag" or "file", not "{args.preferred_cue}"')
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
-    library = Library(args.source, args.index, args.fixes, args.only, args.prefer_cue)
+    library = Library(args.source, args.index, args.fixes, args.only, args.preferred_cue)
     try:
         library.scan()
     except OSError as e:

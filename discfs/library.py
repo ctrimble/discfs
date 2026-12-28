@@ -22,12 +22,12 @@ SETTLED = 120          # seconds since a file changed, for a rip to be finished
 
 class Library:
     def __init__(self, source: Path, index: Path | None = None, fixes: Path | None = None,
-                 only: list[str] | None = None, prefer_cue: str = "tag") -> None:
+                 only: list[str] | None = None, preferred_cue: str = "tag") -> None:
         self.source = source
         self.index = index
         self.fixes = fixes
         self.only = only or []
-        self.prefer_cue = prefer_cue          # "tag" or "file", for rips that have both
+        self.preferred_cue = preferred_cue    # "tag" or "file", for rips that have both
         self.tree = Tree()
         self.discs: dict[str, dict] = {}
         self.skipped: dict[str, str] = {}
@@ -129,7 +129,7 @@ class Library:
                 continue
             sheet = said = None
             # A cue sheet inside the rip settles it, unless .cue files come first.
-            if self.prefer_cue == "file" or entry is None or "disc" in entry and not entry["disc"]["tagged"]:
+            if self.preferred_cue == "file" or entry is None or "disc" in entry and not entry["disc"]["tagged"]:
                 folder, rip = os.path.split(path)
                 if folder not in folders:
                     folders[folder] = self._cue_folder(folder, cues.get(folder, {}))
@@ -144,12 +144,12 @@ class Library:
                     sheet, said = [name, *cues[folder][name]], folders[folder].cues[name].sheet(rip)
             if entry is None or entry["sheet"] != sheet:
                 try:
-                    disc = read_disc(self.source / path, said, self.prefer_cue == "file")
-                    if disc["tagged"] and self.prefer_cue == "tag":
+                    disc = read_disc(self.source / path, said, self.preferred_cue == "file")
+                    if disc["tagged"] and self.preferred_cue == "tag":
                         sheet = None
                     entry = {"stat": stat, "disc": disc, "sheet": sheet}
                 except NotADisc as e:
-                    entry = {"stat": stat, "error": str(e), "sheet": sheet if self.prefer_cue == "file" else None}
+                    entry = {"stat": stat, "error": str(e), "sheet": sheet if self.preferred_cue == "file" else None}
                 except OSError as e:
                     log.warning("couldn't read %s: %s", path, e)
                     continue
