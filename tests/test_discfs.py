@@ -468,16 +468,16 @@ class CueFiles(unittest.TestCase):
 
     def test_which_comes_first(self):
         self.rip(tagged=True)
-        self.assertEqual(self.names(prefer_cue="file"), self.IN)     # no .cue file yet
+        self.assertEqual(self.names(preferred_cue="file"), self.IN)     # no .cue file yet
         self.cue("Rip.cue")
         # The same index each time, so turning it around has to be noticed.
-        for prefer, want in (("tag", self.IN), ("file", {"Example Band/Inside": self.OUT["Example Band/Outside"]}),
+        for preferred, want in (("tag", self.IN), ("file", {"Example Band/Inside": self.OUT["Example Band/Outside"]}),
                              ("tag", self.IN)):
-            library = self.library(prefer_cue=prefer)
+            library = self.library(preferred_cue=preferred)
             self.assertEqual(self.names(library), want)      # the album is still from the ALBUM tag
             self.assertFalse(library.scan())
         self.cue("Rip.cue", data=cue(["x"] * 9)[0].encode())
-        self.assertEqual(self.names(prefer_cue="file"), self.IN)     # that one can't be right
+        self.assertEqual(self.names(preferred_cue="file"), self.IN)     # that one can't be right
 
     def test_a_tagged_rip_does_not_change(self):
         self.rip(tagged=True)
