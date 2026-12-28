@@ -36,6 +36,7 @@ refuses "full path" --rips rips --songs "$SONGS" --state "$STATE" --yes
 refuses "inside one another" --rips "$RIPS" --songs "$RIPS/songs" --state "$STATE" --yes
 refuses "has to be apart" --rips "$RIPS" --songs "$SONGS" --state "$SONGS/state" --yes
 refuses "there's no folder" --rips "$DISK/nope" --songs "$SONGS" --state "$STATE" --yes
+refuses "tag or file" "$@" --prefer-cue both --yes
 refuses "in a path" --rips "$RIPS" --songs "$DISK/a:b" --state "$STATE" --yes
 mkdir "$SONGS"; touch "$SONGS/mine"
 refuses "has other things in it" "$@" --yes
@@ -56,6 +57,16 @@ run --state "$STATE" --yes       # the rest comes from last time
 test -f "$SONGS/CDs/Example Band/First Album/02 - Two.flac"
 refuses "Remove it first" --rips "$RIPS" --songs "$DISK/other" --state "$STATE" --yes
 echo "ok: again"
+
+printf 'TITLE "First Album"\nPERFORMER "Example Band"\nFILE "First Album.wav" WAVE\n  TRACK 01 AUDIO\n    TITLE "From the file"\n    INDEX 01 00:00:00\n' > "$RIPS/First Album.cue"
+touch -d "1 hour ago" "$RIPS/First Album.cue"
+run --state "$STATE" --prefer-cue file --yes
+test -f "$SONGS/CDs/Example Band/First Album/01 - From the file.flac"
+run --state "$STATE" --yes       # remembered
+test -f "$SONGS/CDs/Example Band/First Album/01 - From the file.flac"
+run --state "$STATE" --prefer-cue tag --yes
+test -f "$SONGS/CDs/Example Band/First Album/02 - Two.flac"
+echo "ok: .cue files first, and back"
 
 docker kill discfs >/dev/null
 run --state "$STATE" --yes

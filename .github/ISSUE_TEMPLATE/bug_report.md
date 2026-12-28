@@ -17,4 +17,4 @@ about: A disc is missing, a song won't play, or discfs won't start
 something else. Does that run in a container?
 
 **If it's about one disc:** what `metaflac --list --block-type=STREAMINFO disc.flac`
-and `metaflac --show-tag=CUESHEET disc.flac` print.
+and `metaflac --show-tag=CUESHEET disc.flac` print, and its `.cue` file if it has one.

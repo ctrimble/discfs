@@ -51,8 +51,8 @@ You need:
 
 - **Rips of whole CDs as FLAC:** 44.1 kHz, 16 bits, stereo. Other files are
   skipped, and the log says why.
-- **The cue sheet inside each file,** in a tag called `CUESHEET`. See below if
-  yours are separate `.cue` files.
+- **A cue sheet for each:** inside the FLAC file, or as a `.cue` file next to it.
+  See [below](#where-should-the-cue-sheet-be).
 - **Linux with FUSE** (`/dev/fuse`) **and Docker,** as on many NASes. Docker
   Desktop on a Mac or Windows PC should run `list` and `check`, but
   [can't pass the mounted folder on](https://docs.docker.com/engine/storage/bind-mounts/)
@@ -71,23 +71,37 @@ as deep as you want. What the music server sees is always `Artist/Album`, from
 the tags and cue sheets. discfs doesn't look in folders whose names start with
 `.`, `@` or `#`, like Synology's `@eaDir`, or follow links to other folders.
 
-### Is the cue sheet in the file?
+### Where should the cue sheet be?
 
-```sh
-metaflac --show-tag=CUESHEET disc.flac
-```
+discfs uses the first of these that's there:
 
-If that prints a cue sheet, you're set. XLD can put it there when it rips. If it
-prints nothing, discfs shows the disc as a single long song. To add the cue
-sheet from a `.cue` file:
+1. **Inside the FLAC file,** in a tag called `CUESHEET`. XLD can put it there when
+   it rips. `metaflac --show-tag=CUESHEET disc.flac` shows it.
+2. **In a `.cue` file in the same folder.** For `disc.flac`, that's `disc.cue` or
+   `disc.flac.cue`, or else the one file that names `disc` on its `FILE` line.
+   It's fine if that says `disc.wav`.
 
-```sh
-metaflac --set-tag-from-file=CUESHEET=disc.cue disc.flac
-```
+A rip with neither shows up as a single long song. A `.cue` file that you add or
+change later is picked up within about two minutes.
 
-This changes the tags in your rip, not its audio. FLAC files can also hold a cue
-sheet in a block of its own, which `metaflac --import-cuesheet-from` makes.
-discfs doesn't read that one, as it has no song titles.
+If you have both, and the `.cue` files are the better ones, turn it around with
+`--prefer-cue file`:
+
+- **Installer:** `sudo sh install.sh --state /path/to/state --prefer-cue file`
+- **Docker Compose:** `PREFER_CUE=file` in `.env`, then start it again.
+- **`docker run`:** add `-e DISCFS_PREFER_CUE=file` before the image's name.
+
+Some things to know about `.cue` files:
+
+- One that covers several discs, with a `FILE` line for each, works too. One with
+  a file for every song isn't about a whole-disc rip, and isn't used.
+- Its text can be UTF-8, UTF-16, or what Windows uses for Western languages. For
+  others, convert it, as in `iconv -f CP1251 -t UTF-8 old.cue > disc.cue`.
+- If its times don't fit the rip, it isn't used, and the log says so.
+
+FLAC files can also hold a cue sheet in a block of its own, which
+`metaflac --import-cuesheet-from` makes. discfs doesn't read that one, as it has
+no song titles.
 
 ## Setting it up
 
@@ -194,8 +208,9 @@ songs in order by disc, with titles, artists, years, genres and covers.
 
 ### Updating
 
-- **Installer:** run it again.
+- **Installer:** download it again, and run it.
 - **Docker Compose:** `sudo docker compose pull`, then `sudo docker compose up -d`.
+  With the older `docker-compose`, do a `sudo docker-compose down` in between.
 - **`docker run`:** `sudo docker pull ghcr.io/ctrimble/discfs`, then
   `sudo docker rm -f discfs` and the same `docker run`.
 
@@ -276,8 +291,9 @@ Every line below the file name is optional.
 | | |
 |---|---|
 | "is not a shared mount" when it starts | See [below](#not-a-shared-mount) |
-| A disc is missing | `sudo docker logs discfs` says what was skipped, and why. A file changed in the last two minutes isn't in yet |
-| A disc is one long song | It has no `CUESHEET` tag, see [above](#is-the-cue-sheet-in-the-file) |
+| A disc is missing | `sudo docker logs discfs` says what was skipped, and why. A rip or `.cue` file changed in the last two minutes isn't in yet |
+| A disc is one long song | discfs found no cue sheet for it, or the log says that its times don't fit. See [above](#where-should-the-cue-sheet-be) |
+| Strange letters in the names | The `.cue` file isn't UTF-8, see [above](#where-should-the-cue-sheet-be) |
 | Every song has its own album | Those files are one song each already. Keep them out of the rips folder |
 | "Transport endpoint is not connected" | On the server, discfs was killed: `sudo docker restart discfs`. Only inside Plex's or Jellyfin's container: restart that one, and give it `rslave` |
 | Plex shows the folder as empty or unavailable | Restart Plex, see [Plex](#plex) |
@@ -323,7 +339,7 @@ basic job. This is about its version 0.2.6. The two share no code.
 | File size | Exact from the start | An estimate until the song has been opened |
 | Audio it sends | Uncompressed inside FLAC, so more network traffic | Compressed FLAC |
 | Kinds of rip | CD-quality FLAC only | FLAC in other qualities too, and WAV |
-| Cue sheet | In the file's tags only | In the tags, or a `.cue` file next to the rip |
+| Cue sheet | In the tags, or a `.cue` file with the rip's name or naming it | In the tags, or a `.cue` file with the rip's name |
 | Other files | Left out | Shown as they are |
 
 So trackfs is the better choice if you want to keep your own folders, mix rips
@@ -340,6 +356,7 @@ discfs mount SOURCE WHERE      mounts it
 --index FILE      remembers what's on the discs, for a quicker start
 --fixes FILE      corrected names
 --every SECONDS   between looks for new discs (60)
+--prefer-cue file .cue files come before the cue sheets inside the rips
 --version         which version this is
 ```
 
@@ -369,6 +386,7 @@ before it, and anything before the first song is at its start.
 | | |
 |---|---|
 | `discs.py` | Reads a rip: cue sheet, tags, where the picture is |
+| `cues.py` | Reads `.cue` files, and finds the one for a rip |
 | `layout.py` | Decides the folders, names, tags and sets |
 | `song.py` | Makes the FLAC file of one song, any part of it |
 | `library.py` | Looks for new discs, remembers them, applies the fixes |
