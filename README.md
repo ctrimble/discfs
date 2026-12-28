@@ -215,7 +215,7 @@ songs in order by disc, with titles, artists, years, genres and covers.
   `sudo docker rm -f discfs` and the same `docker run`.
 
 To choose when you get a new version, use its number, as in
-`ghcr.io/ctrimble/discfs:0.1.0`. With Compose, that goes in `.env`. [Releases](https://github.com/ctrimble/discfs/releases)
+`ghcr.io/ctrimble/discfs:0.2.0`. With Compose, that goes in `.env`. [Releases](https://github.com/ctrimble/discfs/releases)
 lists them.
 
 ### Building it yourself
